@@ -1,0 +1,93 @@
+import time, random
+
+class MooreMachine:
+    def __init__(self, transitions, outputs, start_state):
+        self.transitions = transitions
+        self.outputs = outputs
+        self.state = start_state
+    def get_output(self):
+        return self.outputs[self.state]
+    def process(self, symbol):
+        self.state = self.transitions.get((self.state, symbol), self.state)
+        return self.state
+
+class MealyMachine:
+    def __init__(self, transitions, outputs, start_state):
+        self.transitions = transitions
+        self.outputs = outputs
+        self.state = start_state
+    def process(self, symbol):
+        key = (self.state, symbol)
+        output = self.outputs.get(key, "wait")
+        self.state = self.transitions.get(key, self.state)
+        return output
+
+transitions = {
+    ("wait","I"):"pin", ("wait","P"):"wait", ("wait","O"):"wait", ("wait","T"):"wait", ("wait","E"):"error",
+    ("pin","I"):"pin", ("pin","P"):"operation", ("pin","O"):"pin", ("pin","T"):"pin", ("pin","E"):"error",
+    ("operation","I"):"operation", ("operation","P"):"operation", ("operation","O"):"cash", ("operation","T"):"operation", ("operation","E"):"error",
+    ("cash","I"):"cash", ("cash","P"):"cash", ("cash","O"):"cash", ("cash","T"):"wait", ("cash","E"):"error",
+    ("error","I"):"wait", ("error","P"):"error", ("error","O"):"error", ("error","T"):"error", ("error","E"):"error",
+}
+
+moore_outputs = {"wait":"wait","pin":"ask_pin","operation":"menu","cash":"give_cash","error":"error"}
+
+mealy_outputs = {
+    (s, sym): moore_outputs[transitions[(s, sym)]]
+    for (s, sym) in transitions
+}
+
+random.seed(42)
+events = [random.choice(["I","P","O","T","E"]) for _ in range(10000)]
+
+moore = MooreMachine(transitions, moore_outputs, "wait")
+t0 = time.perf_counter()
+for e in events:
+    moore.process(e); _ = moore.get_output()
+t_moore = time.perf_counter() - t0
+
+mealy = MealyMachine(transitions, mealy_outputs, "wait")
+t0 = time.perf_counter()
+for e in events:
+    _ = mealy.process(e)
+t_mealy = time.perf_counter() - t0
+
+print(f"Moore: {t_moore:.6f} s")
+print(f"Mealy: {t_mealy:.6f} s")
+print("Быстрее:", "Moore" if t_moore < t_mealy else "Mealy")
+
+class TuringMachine:
+    def __init__(self, rules, start_state, accept_state, blank="_"):
+        self.rules = rules; self.state = start_state
+        self.accept = accept_state; self.blank = blank
+    def run(self, tape_str, max_steps=10000):
+        tape = list(tape_str) + [self.blank]
+        head = 0; steps = 0
+        while self.state != self.accept and steps < max_steps:
+            sym = tape[head]
+            write, move, nxt = self.rules[(self.state, sym)]
+            tape[head] = write
+            if move == "R":
+                head += 1
+                if head == len(tape): tape.append(self.blank)
+            elif move == "L":
+                head = max(0, head - 1)
+            self.state = nxt; steps += 1
+        return "".join(tape).rstrip(self.blank), steps
+
+rules = {
+    ("q0","I"):("I","R","q1"), ("q0","_"):("0","N","q_accept"),
+    ("q0","P"):("0","N","q_accept"), ("q0","O"):("0","N","q_accept"),
+    ("q0","T"):("0","N","q_accept"), ("q0","E"):("0","N","q_accept"),
+    ("q1","I"):("I","R","q1"), ("q1","P"):("P","R","q1"),
+    ("q1","O"):("O","R","q1"), ("q1","T"):("T","R","q1"),
+    ("q1","E"):("E","R","q1"), ("q1","_"):("_","L","q_check"),
+    ("q_check","T"):("1","N","q_accept"), ("q_check","I"):("0","N","q_accept"),
+    ("q_check","P"):("0","N","q_accept"), ("q_check","O"):("0","N","q_accept"),
+    ("q_check","E"):("0","N","q_accept"),
+}
+
+tm = TuringMachine(rules, "q0", "q_accept")
+for s in ["IPOT","IOT","IP","T","IPOT"]:
+    res, st = tm.run(s); tm.state = "q0"
+    print(f"{s:6} -> {res:6} ({st} шагов)")
